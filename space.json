@@ -1,0 +1,8 @@
+{
+  "runtime": "typescript",
+  "platformVersion": 31,
+  "entry": "client/dist/index.html",
+  "name": "Personal Agent Bot",
+  "slug": "personal-agent-bot",
+  "managedCronJobs": []
+}

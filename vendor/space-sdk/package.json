@@ -1,0 +1,12 @@
+{
+  "name": "@hatch/space-sdk",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "exports": {
+    ".": "./index.ts",
+    "./client": "./client.tsx",
+    "./build": "./build.ts",
+    "./fields": "./fields.ts"
+  }
+}

@@ -1,0 +1,16 @@
+# Render blueprint on the free plan. APP_PASSCODE is prompted at deploy
+# (sync: false) and is not stored in this file. Free instances have no disk,
+# so SQLite lives at DATA_DIR inside the container and is wiped on restart.
+
+services:
+  - type: web
+    name: personal-agent
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: DATA_DIR
+        value: /app/data
+      - key: APP_PASSCODE
+        sync: false

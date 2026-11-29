@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Personal Agent</string>
+    <string name="server_url">Server URL</string>
+    <string name="server_url_help">The address of your agent. After you deploy on Render, it looks like https://your-app.onrender.com</string>
+    <string name="url_hint">https://your-app.onrender.com</string>
+    <string name="url_invalid">Enter a full http or https URL.</string>
+    <string name="continue_setup">Continue</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="retry">Try again</string>
+    <string name="setup_title">Where is your agent?</string>
+    <string name="setup_body">Enter the server URL. The next screen is your agent. Sign in with your passcode there. The URL stays on this phone until you change it from the menu.</string>
+    <string name="offline_message">Personal Agent can\'t reach that server. Check the URL and the connection, then try again.</string>
+    <string name="ssl_error">The server certificate isn\'t trusted, so the page wasn\'t opened.</string>
+    <string name="menu_server">⚙️ Server URL</string>
+    <string name="menu_look">👀 Look &amp; Listen</string>
+    <string name="menu_look_stop">⏹️ Stop Look &amp; Listen</string>
+    <string name="menu_battery">🔋 Battery</string>
+    <string name="notifications_required">Look &amp; Listen needs notifications so you can see that it is on and stop it. It won\'t start without that.</string>
+    <string name="mic_off">The microphone stays off. Screenshots can still be captured.</string>
+    <string name="explain_title">👀 Look &amp; Listen</string>
+    <string name="explain_body">Personal Agent will ask to share your screen and, if you allow it, listen through the microphone. A notification stays up the whole time, with Pause and Stop. Nothing is saved as training until you review it in the app.</string>
+    <string name="explain_continue">Continue</string>
+    <string name="not_now">Not now</string>
+    <string name="battery_title">Keep Look &amp; Listen running</string>
+    <string name="battery_message">Samsung may stop the capture while you use other apps. Allow unrestricted battery use so the notification stays until you tap Stop.</string>
+    <string name="battery_allow">Allow</string>
+    <string name="notif_channel">Look &amp; Listen</string>
+    <string name="notif_channel_desc">Shows while Personal Agent is watching the screen, so you can pause or stop it.</string>
+    <string name="notif_title">Look &amp; Listen is on</string>
+    <string name="notif_running">Watching the screen and listening. Nothing is saved until you review it.</string>
+    <string name="notif_running_silent">Watching the screen. The microphone is off. Nothing is saved until you review it.</string>
+    <string name="notif_paused">Paused. It is not watching or listening.</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_stop">Stop</string>
+    <string name="review_title">Review Look &amp; Listen</string>
+    <string name="review_text">Nothing was saved. Open Personal Agent to review or delete it.</string>
+    <string name="signin_title">Look &amp; Listen stopped</string>
+    <string name="signin_text">Sign in with the passcode, then start it again. Nothing was saved.</string>
+    <string name="logo_description">Personal Agent</string>
+</resources>
