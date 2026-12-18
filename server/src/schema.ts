@@ -71,6 +71,7 @@ export const messages = sqliteTable("messages", {
   role: text("role", { enum: ["user", "bot"] }).notNull(),
   content: text("content").notNull(),
   refs: text("refs"),
+  activity: text("activity"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -115,6 +116,68 @@ export const observations = sqliteTable("observations", {
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Reminders and recurring prompts. The in-process loop and POST /api/schedules/tick
+// both claim rows whose next_run_at has passed.
+export const schedules = sqliteTable("schedules", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  title: text("title").notNull(),
+  prompt: text("prompt").notNull(),
+  status: text("status", { enum: ["active", "paused", "running", "done"] }).notNull(),
+  kind: text("kind", { enum: ["once", "interval", "daily"] }).notNull(),
+  runAt: integer("run_at", { mode: "timestamp_ms" }),
+  intervalMinutes: integer("interval_minutes"),
+  dailyTime: text("daily_time"),
+  timezone: text("timezone").notNull().default("America/New_York"),
+  nextRunAt: integer("next_run_at", { mode: "timestamp_ms" }),
+  lastRunAt: integer("last_run_at", { mode: "timestamp_ms" }),
+  lastOutput: text("last_output"),
+  threadId: integer("thread_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Outputs the Android app polls so it can raise a local notification.
+export const notifications = sqliteTable("notifications", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  scheduleId: integer("schedule_id"),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Actions queued for the phone. The Android app polls, confirms sensitive ones,
+// runs them through the accessibility service, and posts the screen back.
+export const phoneActions = sqliteTable("phone_actions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kind: text("kind").notNull(),
+  payload: text("payload").notNull(),
+  sensitive: integer("sensitive").notNull().default(0),
+  status: text("status", {
+    enum: ["pending", "needs_confirm", "done", "failed", "cancelled"],
+  }).notNull(),
+  result: text("result"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const phoneState = sqliteTable("phone_state", {
+  id: integer("id").primaryKey(),
+  stopped: integer("stopped").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

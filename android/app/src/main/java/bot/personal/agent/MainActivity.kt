@@ -10,6 +10,8 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Menu
@@ -42,10 +44,32 @@ class MainActivity : AppCompatActivity() {
     private var webView: WebView? = null
     private var uploadCallback: ValueCallback<Array<Uri>>? = null
     private var afterBattery: (() -> Unit)? = null
+    private var phoneStatus: TextView? = null
+    private var phoneToggle: MaterialButton? = null
+    private val reminders = Handler(Looper.getMainLooper())
+    private val reminderTick = object : Runnable {
+        override fun run() {
+            if (!PhoneControlService.running) {
+                Thread { ReminderPoller.poll(this@MainActivity) }.start()
+            }
+            reminders.postDelayed(this, 20_000)
+        }
+    }
+
+    private var pendingPhoneStart = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { afterPermissions() }
+    ) { grants ->
+        if (pendingPhoneStart) {
+            pendingPhoneStart = false
+            if (grants[Manifest.permission.POST_NOTIFICATIONS] == true) PhoneControlService.start(this)
+            else Toast.makeText(this, R.string.phone_notifications, Toast.LENGTH_LONG).show()
+            refreshPhoneDialog()
+            return@registerForActivityResult
+        }
+        afterPermissions()
+    }
 
     private val projectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -92,15 +116,22 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         LookListenHub.onState = { state -> runOnUiThread { notifyPage(state) } }
+        PhoneControlService.onPrompt = { id, summary ->
+            runOnUiThread { if (!isFinishing) promptPhone(id, summary) }
+        }
+        reminders.post(reminderTick)
     }
 
     override fun onResume() {
         super.onResume()
         notifyPage(LookListenHub.state)
+        refreshPhoneDialog()
     }
 
     override fun onStop() {
+        reminders.removeCallbacks(reminderTick)
         if (LookListenHub.onState != null) LookListenHub.onState = null
+        if (PhoneControlService.onPrompt != null) PhoneControlService.onPrompt = null
         super.onStop()
     }
 
@@ -129,6 +160,10 @@ class MainActivity : AppCompatActivity() {
         when (item.itemId) {
             R.id.action_server -> {
                 editServerUrl()
+                return true
+            }
+            R.id.action_phone -> {
+                showPhoneControl()
                 return true
             }
             R.id.action_look_listen -> {
@@ -224,6 +259,65 @@ class MainActivity : AppCompatActivity() {
     private fun launchProjection() {
         val manager = getSystemService(MediaProjectionManager::class.java)
         projectionLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
+    private fun showPhoneControl() {
+        val view = layoutInflater.inflate(R.layout.dialog_phone, null)
+        val status = view.findViewById<TextView>(R.id.phone_status)
+        val toggle = view.findViewById<MaterialButton>(R.id.phone_toggle)
+        phoneStatus = status
+        phoneToggle = toggle
+        refreshPhoneDialog()
+        view.findViewById<MaterialButton>(R.id.phone_accessibility).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        toggle.setOnClickListener {
+            when {
+                !PhoneControlService.running -> startPhoneControl()
+                PhoneControlService.haltedPublic -> PhoneControlService.resume(this)
+                else -> PhoneControlService.stop(this)
+            }
+            toggle.postDelayed({ refreshPhoneDialog() }, 300)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.phone_title)
+            .setView(view)
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun refreshPhoneDialog() {
+        val status = phoneStatus ?: return
+        val access = getString(if (AgentAccessibilityService.enabled(this)) R.string.phone_access_on else R.string.phone_access_off)
+        val control = when {
+            !PhoneControlService.running -> getString(R.string.phone_control_off)
+            PhoneControlService.haltedPublic -> getString(R.string.phone_control_stopped)
+            else -> getString(R.string.phone_control_on)
+        }
+        status.text = "$access\n$control"
+        phoneToggle?.text = when {
+            !PhoneControlService.running -> getString(R.string.phone_start)
+            PhoneControlService.haltedPublic -> getString(R.string.phone_resume)
+            else -> getString(R.string.phone_stop)
+        }
+    }
+
+    private fun startPhoneControl() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingPhoneStart = true
+            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            return
+        }
+        PhoneControlService.start(this)
+    }
+
+    private fun promptPhone(id: Int, summary: String) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.phone_confirm_title)
+            .setMessage(summary)
+            .setPositiveButton(R.string.phone_confirm) { _, _ -> PhoneControlService.confirm(this, id) }
+            .setNegativeButton(R.string.phone_deny) { _, _ -> PhoneControlService.deny(this, id) }
+            .show()
     }
 
     private fun openBatterySettings() {

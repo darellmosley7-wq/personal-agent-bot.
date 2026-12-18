@@ -6,6 +6,8 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import type { AppDatabase } from "../../vendor/space-sdk/db-types";
 import * as schema from "./schema";
 
+export type BotDb = AppDatabase<typeof schema>;
+
 type QueryLike = {
   config?: { returning?: unknown };
   all?: () => unknown;
@@ -19,7 +21,7 @@ function runQuery(query: QueryLike): unknown {
   throw new Error("That database statement can't be run.");
 }
 
-export function openDatabase(dataDir: string): { db: AppDatabase<typeof schema>; close: () => void } {
+export function openDatabase(dataDir: string): { db: BotDb; close: () => void } {
   mkdirSync(dataDir, { recursive: true });
   const sqlite = new Database(path.join(dataDir, "personal-agent.db"), { create: true });
   sqlite.exec("PRAGMA foreign_keys = ON");
@@ -34,7 +36,7 @@ export function openDatabase(dataDir: string): { db: AppDatabase<typeof schema>;
       const value = Reflect.get(target, prop, target) as unknown;
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
-  }) as unknown as AppDatabase<typeof schema>;
+  }) as unknown as BotDb;
   migrate(raw, { migrationsFolder: path.resolve(import.meta.dir, "../../drizzle") });
   return {
     db,

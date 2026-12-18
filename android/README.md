@@ -18,6 +18,20 @@ The server URL is empty until you type it. Nothing is recorded until you start L
 
 To point the app at a different server later, open the menu and choose **Server URL**.
 
+## Phone control (v1.2)
+
+Open the menu and choose **Phone Control**.
+
+1. Tap **Open Accessibility Settings** and turn on Personal Agent. Until you do that, the bot cannot see or touch other apps.
+2. Tap **Start phone control**. Allow notifications. A notification stays up the whole time, with **Stop**.
+3. Ask the bot, in chat, to open an app, tap something, type, scroll, or press Back, Home, or Recents. The phone polls the server with the same sign-in cookie and does the action.
+4. Banking and finance apps, password fields, sending, payments, and deletions wait. A notification (and a prompt if Personal Agent is open) asks you to **Confirm** or **Deny** before anything runs.
+5. **Stop** on the notification halts every queued action immediately. **Resume** turns it back on.
+
+Scheduled replies show up as their own notifications while the app is open, and while phone control is running.
+
+This build is `versionName` 1.2.0, `versionCode` 3. If `android/keystore/keystore.properties` is missing, the APK is signed with the debug key, not `personal-agent.jks`. Android will refuse to install it over the 1.1 release. Uninstall Personal Agent 1.1 first, then install 1.2. With the real keystore password in `keystore.properties`, `./gradlew assembleRelease` updates 1.1 in place.
+
 ## Rebuild
 
 You need JDK 17 or newer, Android SDK 34, and the signing password in `android/keystore/keystore.properties` (that file is not in git). `android/keystore/personal-agent.jks` is the key future updates should use.
@@ -30,7 +44,7 @@ cd android
 ./gradlew assembleRelease
 ```
 
-The signed APK is `android/app/build/outputs/apk/release/app-release.apk`.
+The signed release APK is `android/app/build/outputs/apk/release/app-release.apk`. Without `keystore.properties`, `./gradlew assembleDebug` writes `android/app/build/outputs/apk/debug/app-debug.apk`. That debug APK does not match the 1.1 signature, so uninstall 1.1 before installing it.
 
 `keystore.properties` looks like this, with the real passwords filled in:
 

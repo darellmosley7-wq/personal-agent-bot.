@@ -1,0 +1,37 @@
+# Browser image for BROWSER_ENABLED=true.
+#   docker build -f Dockerfile.browser -t personal-agent-bot:browser .
+#
+# This is the main Dockerfile with Chromium installed. The process still
+# leaves the browser off until you set BROWSER_ENABLED=true. Use a machine
+# with about 2 GB of RAM (a Render Standard instance, a home PC, or a VPS).
+# Render's free and $7 Starter instances are 512 MB, which is not enough
+# for Chromium.
+
+FROM oven/bun:1
+WORKDIR /app
+ARG INSTALL_BROWSER=1
+
+COPY package.json bun.lock ./
+COPY vendor ./vendor
+RUN bun install --frozen-lockfile
+
+COPY . .
+RUN bun run build && mkdir -p /app/data
+
+RUN apt-get update && \
+    bun add playwright@1.49.1 && \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright bunx playwright install --with-deps chromium && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /ms-playwright && \
+    chown -R bun:bun /ms-playwright /app
+
+USER bun
+ENV NODE_ENV=production
+ENV PORT=4721
+ENV DATA_DIR=/app/data
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+ENV BROWSER_ENABLED=false
+
+EXPOSE 4721
+VOLUME ["/app/data"]
+CMD ["bun", "run", "start"]

@@ -14,7 +14,9 @@ import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk"
 import { Privileged } from "@space/privileged";
 import { asc, desc, eq, isNull } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { runAgentTurn } from "./agent";
 import { cueShape, draftLearnedTask, frameShape, taskNote } from "./learned";
+import { getDataDir } from "./runtime";
 import * as schema from "./schema";
 
 const DEFAULT_PROFILE = {
@@ -28,6 +30,23 @@ const DEFAULT_PROFILE = {
   greeting: "",
   learnEnabled: 1,
 };
+
+const activityShape = z.object({
+  tool: z.string(),
+  label: z.string(),
+  detail: z.string().optional(),
+  image: z.string().optional(),
+});
+
+function parseActivity(raw: string | null): z.infer<typeof activityShape>[] {
+  if (!raw) return [];
+  try {
+    const parsed = z.array(activityShape).safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
 
 const profileShape = z.object({
   name: z.string(),
@@ -803,6 +822,7 @@ export const Actions = {
           role: z.enum(["user", "bot"]),
           content: z.string(),
           refs: z.array(refShape),
+          activity: z.array(activityShape),
           created_at: z.string(),
         }),
       ),
@@ -821,6 +841,7 @@ export const Actions = {
           role: m.role,
           content: m.content,
           refs: parseRefs(m.refs),
+          activity: parseActivity(m.activity),
           created_at: m.createdAt.toISOString(),
         })),
       };
@@ -840,6 +861,7 @@ export const Actions = {
         id: z.number(),
         content: z.string(),
         refs: z.array(refShape),
+        activity: z.array(activityShape),
       }),
       followUps: z.array(z.string()),
       learned: z.array(z.string()),
@@ -961,10 +983,12 @@ export const Actions = {
               .join("\n")}\n\n`
           : "";
 
-      const result = await ctx.inference.complete(
+      const result = await runAgentTurn(
         `${transcript}Owner: ${args.message}\n\nReply as ${profile.name} to the owner's latest message.`,
         {
           system: systemParts.join("\n\n"),
+          db,
+          dataDir: getDataDir(db),
           schema: z.object({
             reply: z.string().min(1),
             followUps: z.array(z.string()).default([]),
@@ -989,6 +1013,7 @@ export const Actions = {
           content: result.reply,
           threadId: args.threadId,
           refs: refs.length > 0 ? JSON.stringify(refs) : null,
+          activity: result.activity.length > 0 ? JSON.stringify(result.activity) : null,
         })
         .returning({ id: schema.messages.id });
       const botRow = botInsert[0];
@@ -1055,7 +1080,7 @@ export const Actions = {
       ctx.invalidateQueries();
       return {
         userMessage: { id: userRow.id, content: args.message },
-        botMessage: { id: botRow.id, content: result.reply, refs },
+        botMessage: { id: botRow.id, content: result.reply, refs, activity: result.activity },
         followUps: result.followUps.slice(0, 3),
         learned,
         filesChanged,
@@ -1509,6 +1534,10 @@ export const Actions = {
         db.delete(schema.vcHistory),
         db.delete(schema.learnedTasks),
         db.delete(schema.observations),
+        db.delete(schema.notifications),
+        db.delete(schema.schedules),
+        db.delete(schema.phoneActions),
+        db.delete(schema.phoneState),
       ];
       const [first, ...rest] = statements;
       if (first) await db.batch([first, ...rest]);

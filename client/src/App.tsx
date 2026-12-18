@@ -858,6 +858,22 @@ function BotBubble({
         🤖
       </span>
       <div className="flex max-w-[85%] flex-col">
+        {message.activity.length > 0 && (
+          <ul className="mb-1 flex flex-col gap-1" aria-label="Tools used">
+            {message.activity.map((item, index) => (
+              <li key={`${item.tool}-${index}`} className="text-[11px] leading-snug text-[var(--dim)]">
+                <span className="font-semibold text-[var(--text)]">
+                  {item.tool === "web_search" ? "🔎" : item.tool === "fetch_page" ? "📄" : item.tool.startsWith("phone_") ? "📱" : item.tool.startsWith("browser_") ? "🌐" : item.tool.includes("schedule") ? "⏰" : "✨"}{" "}
+                  {item.label}
+                </span>
+                {item.detail ? ` · ${item.detail}` : ""}
+                {item.image ? (
+                  <img src={item.image} alt="Browser screenshot" className="mt-1 max-h-52 max-w-full rounded-xl border border-[var(--border)]" />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="rounded-3xl rounded-bl-lg bg-[var(--surface)] px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-[var(--text)]">
           {message.content}
         </div>
@@ -1168,7 +1184,7 @@ function ChatView({
               <li className="flex items-start gap-2">
                 <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)] text-base" aria-hidden="true">🤖</span>
                 <div className="rounded-3xl rounded-bl-lg bg-[var(--surface)] px-4 py-3" aria-label={`${profile.name} is typing`}>
-                  <span className="text-sm text-[var(--dim)]">🤖✨ Thinking…</span>
+                  <span className="text-sm text-[var(--dim)]">🤖✨ Working…</span>
                 </div>
               </li>
             )}
@@ -2793,12 +2809,194 @@ function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
 type Tab = "chat" | "train" | "memory" | "computer" | "profile";
 type Mode = "text" | "voice" | "video";
 
+type ScheduleItem = {
+  id: number;
+  title: string;
+  prompt: string;
+  status: string;
+  kind: string;
+  timezone: string;
+  dailyTime: string | null;
+  intervalMinutes: number | null;
+  nextRunAt: string | null;
+  lastOutput: string | null;
+};
+
+async function scheduleRequest(path: string, init?: RequestInit) {
+  const response = await fetch(path, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  const body = (await response.json()) as { error?: string; schedules?: ScheduleItem[]; schedule?: ScheduleItem };
+  if (!response.ok) throw new Error(body.error || "That didn't work.");
+  return body;
+}
+
+function whenLabel(iso: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function SchedulesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [kind, setKind] = useState<"once" | "interval" | "daily">("once");
+  const [runAt, setRunAt] = useState("");
+  const [intervalMinutes, setIntervalMinutes] = useState("30");
+  const [dailyTime, setDailyTime] = useState("08:30");
+  const [timezone, setTimezone] = useState("America/New_York");
+  const [error, setError] = useState("");
+  const schedules = useQuery({
+    queryKey: ["schedules"],
+    queryFn: () => scheduleRequest("/api/schedules"),
+    enabled: open,
+  });
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    try {
+      await scheduleRequest("/api/schedules", {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          prompt,
+          kind,
+          timezone,
+          runAt: kind === "once" && runAt ? new Date(runAt).toISOString() : undefined,
+          intervalMinutes: kind === "interval" ? Number(intervalMinutes) : undefined,
+          dailyTime: kind === "daily" ? dailyTime : undefined,
+        }),
+      });
+      setTitle("");
+      setPrompt("");
+      await queryClient.invalidateQueries({ queryKey: ["schedules"] });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "That didn't work.");
+    }
+  }
+
+  async function act(id: number, action: "pause" | "resume" | "delete") {
+    setError("");
+    try {
+      if (action === "delete") await scheduleRequest(`/api/schedules/${id}`, { method: "DELETE" });
+      else await scheduleRequest(`/api/schedules/${id}/${action}`, { method: "POST", body: "{}" });
+      await queryClient.invalidateQueries({ queryKey: ["schedules"] });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "That didn't work.");
+    }
+  }
+
+  if (!open) return null;
+  const rows = schedules.data?.schedules ?? [];
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center">
+      <div className="flex max-h-[min(40rem,92dvh)] w-full max-w-lg flex-col rounded-t-3xl bg-[var(--surface)] sm:rounded-3xl">
+        <div className="flex items-center gap-2 px-4 pt-4 pb-2">
+          <span className="text-xl" aria-hidden="true">⏰</span>
+          <h2 className="flex-1 text-lg font-semibold">Schedules</h2>
+          <button type="button" aria-label="Close schedules" onClick={onClose} className="rounded-full px-3 py-1 text-sm text-[var(--dim)]">
+            ✕
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+          <form onSubmit={create} className="space-y-2 rounded-2xl bg-[var(--bg)] p-3">
+            <input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Name"
+              aria-label="Schedule name"
+              className="w-full rounded-xl bg-[var(--surface)] px-3 py-2 text-sm"
+            />
+            <textarea
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              placeholder="What should the bot do?"
+              aria-label="Schedule prompt"
+              rows={3}
+              className="w-full rounded-xl bg-[var(--surface)] px-3 py-2 text-sm"
+            />
+            <div className="flex flex-wrap gap-2">
+              {(["once", "interval", "daily"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={kind === value}
+                  onClick={() => setKind(value)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${kind === value ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "bg-[var(--surface)] text-[var(--dim)]"}`}
+                >
+                  {value === "once" ? "Once" : value === "interval" ? "Every" : "Daily"}
+                </button>
+              ))}
+            </div>
+            {kind === "once" ? (
+              <input type="datetime-local" aria-label="Run at" value={runAt} onChange={(event) => setRunAt(event.target.value)} className="w-full rounded-xl bg-[var(--surface)] px-3 py-2 text-sm" />
+            ) : null}
+            {kind === "interval" ? (
+              <input
+                inputMode="numeric"
+                aria-label="Interval minutes"
+                placeholder="Minutes"
+                value={intervalMinutes}
+                onChange={(event) => setIntervalMinutes(event.target.value)}
+                className="w-full rounded-xl bg-[var(--surface)] px-3 py-2 text-sm"
+              />
+            ) : null}
+            {kind === "daily" ? (
+              <div className="flex gap-2">
+                <input type="time" aria-label="Daily time" value={dailyTime} onChange={(event) => setDailyTime(event.target.value)} className="rounded-xl bg-[var(--surface)] px-3 py-2 text-sm" />
+                <input aria-label="Timezone" value={timezone} onChange={(event) => setTimezone(event.target.value)} className="min-w-0 flex-1 rounded-xl bg-[var(--surface)] px-3 py-2 text-sm" />
+              </div>
+            ) : null}
+            {error ? <p className="text-xs text-[var(--coral)]">{error}</p> : null}
+            <button type="submit" className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-ink)]">
+              ⏰ Save
+            </button>
+          </form>
+          <ul className="mt-3 flex flex-col gap-2">
+            {schedules.isPending ? <li className="text-sm text-[var(--dim)]">Loading…</li> : null}
+            {rows.length === 0 && !schedules.isPending ? <li className="text-sm text-[var(--dim)]">No reminders yet.</li> : null}
+            {rows.map((row) => (
+              <li key={row.id} className="rounded-2xl border border-[var(--border)] px-3 py-2">
+                <p className="text-sm font-semibold">{row.title}</p>
+                <p className="text-xs text-[var(--dim)]">
+                  {row.kind === "daily" ? `Daily ${row.dailyTime ?? ""} ${row.timezone}` : row.kind === "interval" ? `Every ${row.intervalMinutes ?? "?"} min` : "Once"} · {row.status} · {whenLabel(row.nextRunAt)}
+                </p>
+                <p className="mt-1 line-clamp-2 text-xs text-[var(--text)]">{row.prompt}</p>
+                {row.lastOutput ? <p className="mt-1 line-clamp-3 text-xs text-[var(--dim)]">Last: {row.lastOutput}</p> : null}
+                <div className="mt-2 flex gap-2">
+                  {row.status === "paused" ? (
+                    <button type="button" onClick={() => void act(row.id, "resume")} className="rounded-full bg-[var(--surface2)] px-3 py-1 text-xs font-semibold">
+                      Resume
+                    </button>
+                  ) : row.status === "active" ? (
+                    <button type="button" onClick={() => void act(row.id, "pause")} className="rounded-full bg-[var(--surface2)] px-3 py-1 text-xs font-semibold">
+                      Pause
+                    </button>
+                  ) : null}
+                  <button type="button" onClick={() => void act(row.id, "delete")} className="rounded-full px-3 py-1 text-xs font-semibold text-[var(--coral)]">
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AppSidebar({
   tab,
   onTab,
   threadId,
   onSelectThread,
   onLook,
+  onSchedules,
   theme,
   onToggleTheme,
   onNavigate,
@@ -2808,6 +3006,7 @@ function AppSidebar({
   threadId: number | null;
   onSelectThread: (id: number) => void;
   onLook: () => void;
+  onSchedules: () => void;
   theme: "dark" | "light";
   onToggleTheme: () => void;
   onNavigate?: () => void;
@@ -2841,6 +3040,9 @@ function AppSidebar({
           <span aria-hidden="true">💬</span> Chat
         </button>
         <LookListenButton onClick={() => { onLook(); onNavigate?.(); }} />
+        <button type="button" onClick={() => { onSchedules(); onNavigate?.(); }} className={itemClass(false)}>
+          <span aria-hidden="true">⏰</span> Schedules
+        </button>
         <button type="button" aria-current={tab === "memory" ? "page" : undefined} onClick={() => go("memory")} className={itemClass(tab === "memory")}>
           <span aria-hidden="true">🧠</span> Memory
         </button>
@@ -2868,6 +3070,7 @@ function AppSidebar({
 export function App() {
   const [tab, setTab] = useState<Tab>("chat");
   const [lookOpen, setLookOpen] = useState(false);
+  const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [reviewKey, setReviewKey] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -2966,6 +3169,7 @@ export function App() {
       threadId={threadId}
       onSelectThread={setThreadId}
       onLook={() => setLookOpen(true)}
+      onSchedules={() => setSchedulesOpen(true)}
       theme={theme}
       onToggleTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
       onNavigate={() => setNavOpen(false)}
@@ -3028,6 +3232,14 @@ export function App() {
           ) : null}
           <button
             type="button"
+            aria-label="Schedules"
+            onClick={() => setSchedulesOpen(true)}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-lg"
+          >
+            ⏰
+          </button>
+          <button
+            type="button"
             aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
             onClick={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
             className="flex h-10 w-10 items-center justify-center rounded-full text-lg"
@@ -3035,6 +3247,7 @@ export function App() {
             {theme === "dark" ? "☀️" : "🌙"}
           </button>
         </header>
+        <SchedulesModal open={schedulesOpen} onClose={() => setSchedulesOpen(false)} />
         <PendingObservationBanner
           hidden={lookOpen}
           onReview={(sessionKey) => {
