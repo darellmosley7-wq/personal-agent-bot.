@@ -2873,6 +2873,7 @@ function SchedulesModal({ open, onClose }: { open: boolean; onClose: () => void 
       });
       setTitle("");
       setPrompt("");
+      setRunAt("");
       await queryClient.invalidateQueries({ queryKey: ["schedules"] });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That didn't work.");
