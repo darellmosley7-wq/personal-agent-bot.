@@ -1,6 +1,25 @@
-# Render blueprint on the free plan. APP_PASSCODE is prompted at deploy
-# (sync: false) and is not stored in this file. Free instances have no disk,
-# so SQLite lives at DATA_DIR inside the container and is wiped on restart.
+# Render blueprint. The free plan is the default: one web service, no disk,
+# no Chromium. APP_PASSCODE is prompted at deploy (sync: false).
+#
+# The server checks schedules every 30 seconds while it is awake. On the free
+# plan the instance sleeps after a few quiet minutes. Set CRON_SECRET in the
+# dashboard and have an external cron POST /api/schedules/tick with the header
+# x-cron-secret: <CRON_SECRET> so a ping wakes it and runs due reminders.
+# A signed-in session cookie works too. Do not add a Render cron service here;
+# that is a separate paid service.
+#
+# Browser control stays off. Chromium needs about 2 GB of RAM, so leave
+# BROWSER_ENABLED false on the free plan and on the $7 Starter plan (both are
+# 512 MB). To turn it on:
+#   1. Use a Render instance with at least 2 GB (Standard) or any Docker/VPS host.
+#   2. Set dockerfilePath to ./Dockerfile.browser (or build with INSTALL_BROWSER=1).
+#   3. Set BROWSER_ENABLED=true.
+#   4. Optional persistent disk (Starter and above) so SQLite survives restarts:
+#        disk:
+#          name: agent-data
+#          mountPath: /app/data
+#          sizeGB: 1
+#        plan: starter
 
 services:
   - type: web
@@ -14,3 +33,7 @@ services:
         value: /app/data
       - key: APP_PASSCODE
         sync: false
+      - key: BROWSER_ENABLED
+        value: "false"
+      - key: TZ_DEFAULT
+        value: America/New_York

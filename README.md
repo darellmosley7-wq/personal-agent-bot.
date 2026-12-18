@@ -35,6 +35,54 @@ export LLM_MODEL="gpt-4o-mini"                     # optional
 
 Leave `LLM_ENABLED` unset and she keeps answering from training and memory. The key is never written into the database or the logs. If the request fails, the reply falls back to that local answer. Names are listed in `.env.example`. Do not commit a real key.
 
+Any OpenAI-compatible chat API works, including xAI Grok:
+
+```bash
+export LLM_ENABLED=true
+export LLM_API_KEY="xai-..."
+export LLM_BASE_URL="https://api.x.ai/v1"
+export LLM_MODEL="grok-3"
+```
+
+When the model is on, a chat turn can call tools in several steps, then answer. The chat shows a short line for each one, such as **Searched the web** or **Read a page**, and an inline image when the browser took a screenshot. With the model off, replies stay on training and memory and do not call tools.
+
+## Web search and page reading
+
+These work on the Render free tier. No browser is involved.
+
+- `web_search` reads public DuckDuckGo HTML results, then the lite page, then the instant-answer API if those are empty. Set `SEARCH_API_KEY` to use Brave (`SEARCH_API_URL`, default `https://api.search.brave.com/res/v1/web/search`) first.
+- `fetch_page` downloads one public http or https page, with a 12 second timeout and a 1 MB cap. Localhost, private networks, and link-local addresses are refused, including after a redirect.
+
+## Schedules
+
+Open **Schedules** from the header or the sidebar. A reminder can be one time (`runAt`), every N minutes (or hours, when you ask in chat), or daily at `HH:MM`. Daily times use `America/New_York` unless you set another timezone or `TZ_DEFAULT`.
+
+The Bun process checks about every 30 seconds. On Render's free plan the instance sleeps, so an external cron should also call the tick URL. Sign in, or send `CRON_SECRET`:
+
+```bash
+curl -X POST https://your-app.onrender.com/api/schedules/tick \
+  -H "x-cron-secret: $CRON_SECRET"
+```
+
+When a task is due, the bot runs its prompt with the same tools, saves the reply in a **Reminders** chat, and stores a notification. The Android app polls `/api/notifications` and raises a local notification.
+
+The model tools are `create_schedule`, `list_schedules`, `pause_schedule`, and `delete_schedule`.
+
+## Browser control
+
+Off by default (`BROWSER_ENABLED=false`), so the free tier stays inside 512 MB. With `BROWSER_ENABLED=true` and Chromium installed, the model gets `browser_open`, `browser_click`, `browser_type`, `browser_read`, and `browser_screenshot`. Screenshots are saved under the data directory and shown in the chat.
+
+```bash
+# Home PC, VPS, or any host with about 2 GB of RAM
+docker build -f Dockerfile.browser -t personal-agent-bot:browser .
+docker run --rm -p 4721:4721 \
+  -e APP_PASSCODE="a long passphrase you keep elsewhere" \
+  -e BROWSER_ENABLED=true \
+  -v agent-data:/app/data personal-agent-bot:browser
+```
+
+`docker build --build-arg INSTALL_BROWSER=1` does the same thing from the main Dockerfile. Render's free plan and the $7 Starter plan are both 512 MB, which is not enough for Chromium. Use a Standard instance (2 GB) or another host, set `dockerfilePath: ./Dockerfile.browser` in `render.yaml`, and set `BROWSER_ENABLED=true`.
+
 ## Look & Listen
 
 Tap **Look & Listen to learn** in the header. Nothing starts until the next tap.
@@ -99,6 +147,8 @@ fly deploy
 ### Render
 
 You need a Render account. New → Blueprint, and point it at this repo (it reads `render.yaml`). Render asks for `APP_PASSCODE` because that env var is `sync: false`. The blueprint uses the **free** plan: no persistent disk. `DATA_DIR` is `/app/data`, which the container creates at startup, and the server listens on Render's `PORT` (4721 if that variable is unset). `/health` is the health check.
+
+`BROWSER_ENABLED` is `false` in the blueprint. Leave it that way on the free plan. The tick route is how reminders survive sleep: set `CRON_SECRET` in the Render dashboard and ping `POST /api/schedules/tick` from any cron you already have. See **Browser control** above before pointing `dockerfilePath` at `Dockerfile.browser`.
 
 The free plan has no persistent disk, so her memory, training, and chats reset on restart or redeploy. Upgrading means setting `plan: starter` in `render.yaml` and adding a disk mounted at `/app/data`:
 

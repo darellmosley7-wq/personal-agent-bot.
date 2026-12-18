@@ -13,9 +13,14 @@ import {
   sessionCookie,
   sessionValid,
 } from "./auth";
+import { shutdownBrowser, browserEnabled } from "./browser";
 import { openDatabase } from "./db";
 import { complete } from "./inference";
 import { ObserveError, applyObservation, deleteObservation, listObservations } from "./observe";
+import { handleAppRoutes } from "./routes";
+import { setDataDir } from "./runtime";
+import { runScheduledJob } from "./schedule-run";
+import { startScheduler } from "./schedules";
 import "./privileged";
 
 type ActionDef = {
@@ -107,11 +112,15 @@ export function createServer(options: {
   passcode?: string;
 }) {
   const handle = openDatabase(options.dataDir);
+  setDataDir(handle.db, options.dataDir);
   const ctx = makeCtx(handle.db);
   const clientDir = options.clientDir === undefined ? null : options.clientDir;
   const secret = normalizePasscode(options.passcode ?? process.env.APP_PASSCODE);
   const limiter = createLoginLimiter();
   const actions = Actions as unknown as Record<string, ActionDef>;
+  const runSchedule = (db: typeof handle.db, row: Parameters<typeof runScheduledJob>[2]) =>
+    runScheduledJob(db, options.dataDir, row);
+  const stopScheduler = startScheduler(handle.db, runSchedule);
   const server = Bun.serve({
     hostname: "0.0.0.0",
     port: options.port ?? 0,
@@ -125,6 +134,7 @@ export function createServer(options: {
           ok: true,
           mode: process.env.LLM_ENABLED === "true" ? "llm" : "training",
           locked: secret.length > 0,
+          browser: browserEnabled(),
         });
       }
       if (url.pathname === "/auth/status" && request.method === "GET") {
@@ -186,6 +196,18 @@ export function createServer(options: {
           return json({ error: "That observation couldn't be saved." }, 500);
         }
       }
+      const extra = await handleAppRoutes({
+        request,
+        url,
+        authed,
+        locked: secret.length > 0,
+        db: handle.db,
+        dataDir: options.dataDir,
+        runSchedule,
+        json,
+        withSecurity,
+      });
+      if (extra) return extra;
       if (url.pathname === "/actions") {
         if (!authed) return json({ error: "Passcode required." }, 401);
         if (request.method !== "POST") return json({ error: "Use POST." }, 405);
@@ -227,6 +249,8 @@ export function createServer(options: {
   return {
     port: server.port ?? 0,
     stop() {
+      stopScheduler();
+      void shutdownBrowser();
       server.stop(true);
       handle.close();
     },

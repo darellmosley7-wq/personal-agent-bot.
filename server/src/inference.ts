@@ -25,6 +25,20 @@ function llmEnabled(): boolean {
   return /^(1|true|yes|on)$/i.test(process.env.LLM_ENABLED ?? "") && Boolean(process.env.LLM_API_KEY);
 }
 
+export function llmSettings(): { key: string; model: string; base: string } | null {
+  if (!llmEnabled()) return null;
+  const key = process.env.LLM_API_KEY ?? "";
+  const model = process.env.LLM_MODEL?.trim() || "gpt-4o-mini";
+  const base = (process.env.LLM_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/$/, "");
+  try {
+    const url = new URL(base);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  } catch {
+    return null;
+  }
+  return { key, model, base };
+}
+
 function section(system: string, heading: string): string[] {
   const start = system.indexOf(heading);
   if (start < 0) return [];
@@ -133,16 +147,13 @@ function localFacts(prompt: string): { facts: string[] } {
 }
 
 async function callModel(system: string, prompt: string, timeoutSecs: number): Promise<unknown> {
-  const key = process.env.LLM_API_KEY ?? "";
-  const model = process.env.LLM_MODEL?.trim() || "gpt-4o-mini";
-  const base = process.env.LLM_BASE_URL?.trim() || "https://api.openai.com/v1";
-  const url = new URL(base);
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("LLM_BASE_URL must be http or https");
-  const response = await fetch(`${base.replace(/\/$/, "")}/chat/completions`, {
+  const settings = llmSettings();
+  if (!settings) throw new Error("LLM_BASE_URL must be http or https");
+  const response = await fetch(`${settings.base}/chat/completions`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    headers: { "content-type": "application/json", authorization: `Bearer ${settings.key}` },
     body: JSON.stringify({
-      model,
+      model: settings.model,
       temperature: 0.2,
       messages: [
         {
@@ -161,6 +172,21 @@ async function callModel(system: string, prompt: string, timeoutSecs: number): P
   return JSON.parse(json) as unknown;
 }
 
+export function completeLocal<T>(prompt: string, opts: { system?: string; schema: z.ZodType<T> }): T {
+  const system = opts.system ?? "";
+  const probe = opts.schema.safeParse({ facts: [] });
+  const wantsFacts = probe.success && !("reply" in ((probe.data as object) ?? {}));
+  if (wantsFacts && opts.schema.safeParse({ facts: [] }).success) {
+    const facts = localFacts(prompt);
+    const parsed = opts.schema.safeParse(facts);
+    if (parsed.success) return parsed.data;
+  }
+  const reply = localReply(system, prompt);
+  const parsed = opts.schema.safeParse(reply);
+  if (parsed.success) return parsed.data;
+  throw new Error("I couldn't shape a reply from your training.");
+}
+
 export async function complete<T>(
   prompt: string,
   opts: { system?: string; schema: z.ZodType<T>; timeout_secs?: number },
@@ -175,15 +201,5 @@ export async function complete<T>(
       console.error(`LLM request failed (${error instanceof Error ? error.name : "Error"})`);
     }
   }
-  const probe = opts.schema.safeParse({ facts: [] });
-  const wantsFacts = probe.success && !("reply" in ((probe.data as object) ?? {}));
-  if (wantsFacts && opts.schema.safeParse({ facts: [] }).success) {
-    const facts = localFacts(prompt);
-    const parsed = opts.schema.safeParse(facts);
-    if (parsed.success) return parsed.data;
-  }
-  const reply = localReply(system, prompt);
-  const parsed = opts.schema.safeParse(reply);
-  if (parsed.success) return parsed.data;
-  throw new Error("I couldn't shape a reply from your training.");
+  return completeLocal(prompt, { system, schema: opts.schema });
 }
